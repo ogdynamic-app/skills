@@ -273,11 +273,15 @@ Validation is strict — a passing document always renders, so fix errors instea
 | `duplicate_canvas`      | Copy a base canvas by `id` — rejects variants, never copies them                                                     |
 | `update_canvas`         | `name`, `width`, `height`, `status` (`"public"`/`"private"`), `background`, `items`; needs `updated_at`              |
 | `delete_canvas`         | Delete by `id`; `confirm_variants: true` when it has variants (takes the family and its slideshows)                  |
+| `list_slideshows`       | GIF slideshows of one base canvas (`canvasId`), newest first, no paging — see the `ogdynamic-slideshow` skill        |
+| `create_slideshow`      | Frame sequence on a **public** base canvas: `canvasId` + `name` + `loop_count` + `frames`                            |
+| `update_slideshow`      | Replace a slideshow's `name`, `loop_count`, and whole `frames` by `id`; no `updated_at` stamp                        |
+| `delete_slideshow`      | Delete a slideshow by `id`; the canvas and its designs stay                                                          |
 | `create_render`         | Publish a private canvas / pin an override set: `canvasId` + `override`, optional `variantId`                        |
 | `list_renders`          | Renders of one canvas (`canvasId` required); rows carry `variant_id`                                                 |
 | `delete_render`         | Delete by hash `id`                                                                                                  |
 
-The three list tools are cursor-paginated — 10 rows per page by default, `limit` up to 200; pass `next_cursor` while `has_more` is true. All tools operate only on the authenticated user's own canvases.
+`list_canvases`, `list_templates`, and `list_renders` are cursor-paginated — 10 rows per page by default, `limit` up to 200; pass `next_cursor` while `has_more` is true. `list_slideshows` is not: it returns all of a canvas's slideshows in one response. All tools operate only on the authenticated user's own canvases.
 
 ## Example
 

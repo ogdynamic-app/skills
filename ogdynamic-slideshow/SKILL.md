@@ -1,24 +1,39 @@
 ---
 name: ogdynamic-slideshow
-description: Create ogdynamic slideshows — animated GIFs that step through a canvas's variant designs, served at /g/{id} — through the ogdynamic MCP tools. Covers finding and provisioning slideshow template packages, designing the frame variants, the GIF URL and its params, frame/loop limits, and GIF design rules. Use when the user wants an animated or looping banner, GIF, rotating or multi-frame sequence, animated email header, or slideshow from canvas variants, mentions a /g/ URL or a template that ships slideshows, or needs frame timing, loop count, or GIF size fixed. Read the ogdynamic-canvas skill first for the document format, variants, and tool workflow.
+description: Create and edit ogdynamic slideshows — animated GIFs that step through a canvas's variant designs, served at /g/{id} — through the ogdynamic MCP tools. Covers finding and provisioning slideshow template packages, creating and editing slideshows with the slideshow tools, designing the frame variants, the GIF URL and its params, frame/loop limits, and GIF design rules. Use when the user wants an animated or looping banner, GIF, rotating or multi-frame sequence, animated email header, or slideshow from canvas variants, asks to add a slideshow to a canvas or change a slideshow's frames, order, timing, or loop count, mentions a /g/ URL or a template that ships slideshows, or needs frame timing, loop count, or GIF size fixed. Read the ogdynamic-canvas skill first for the document format, variants, and tool workflow.
 ---
 
 # ogdynamic slideshow skill
 
-A **slideshow** stitches a canvas's design family — the base design and its **variants** — into one animated GIF, served at `{OGDYNAMIC_URL}/g/{slideshowId}`. It is pure configuration: which design each frame paints, how long it stays on screen, how many times the GIF plays. The canvas is never touched by it. A frame is just a variant design, so everything in the `ogdynamic-canvas` skill applies here.
+A **slideshow** stitches a canvas's design family — the base design and its **variants** — into one animated GIF, served at `{OGDYNAMIC_URL}/g/{slideshowId}`. It is pure configuration: which design each frame paints, how long it stays on screen, how many times the GIF plays. The canvas is never touched by it. A frame is just a design, so everything in the `ogdynamic-canvas` skill applies here.
 
-## What MCP can and cannot do
+## The slideshow tools
 
-There are no slideshow tools. Through MCP you can **provision** a slideshow (create a canvas from a template that ships one), **design its frames** (they are ordinary variants), and **personalize** it by URL.
+Four tools on the canvas MCP server cover a slideshow's whole life:
 
-You cannot add a slideshow to an existing canvas, nor change a sequence's frames, order, timing, or loop count — that is the web editor's job, at `/canvases/{canvasId}/slideshows` on the host of the canvas's `edit_url` (`?slideshow={id}` opens one; the Studio offers the page on public canvases that have variants). When asked for those, set up the designs and hand back that link.
+| Tool               | Arguments                                  | Result                                                              |
+| ------------------ | ------------------------------------------ | ------------------------------------------------------------------- |
+| `list_slideshows`  | `canvasId` (base canvas)                   | `{canvas_id, slideshows: [...]}`, newest first, all in one response |
+| `create_slideshow` | `canvasId`, `name`, `loop_count`, `frames` | the new slideshow row                                               |
+| `update_slideshow` | `id`, `name`, `loop_count`, `frames`       | the updated slideshow row                                           |
+| `delete_slideshow` | `id`                                       | `{deleted: true, id}` — destructive                                 |
+
+A slideshow row is `id`, `canvas_id`, `name`, `loop_count`, `image_url`, `edit_url`, `frames` in play order, and `updated_at`. A frame is `{"variant_id": "<variant ULID>", "delay_ms": 2800}`, or `{"delay_ms": 2800}` (`variant_id` omitted or `null`) for the base design.
+
+- **`variant_id` is an id, not a slug.** Template blueprints name frames by variant slug (`"variant": "offer"`); the tools take the variant's ULID — `get_canvas` on the base → `variants[].id`, or the `create_canvas` response. The base canvas's own id is rejected there: omit `variant_id` for the base design.
+- **`create_slideshow` needs a public base canvas** — a private one errors (publish first: `update_canvas {id, status: "public", updated_at}`), and a variant's id errors and names the base. `list_slideshows` and `update_slideshow` work while the canvas is private; the edits serve once it is public again.
+- **Every frame's design must be a variant of that canvas**, or nothing is written — another canvas's variant is rejected even for the same user. A design may repeat.
+- **`update_slideshow` replaces the whole sequence**, the way `update_canvas` replaces `items`: send the complete `frames` with `name` and `loop_count`. It takes no `updated_at` stamp, so there is no conflict detection — read the row with `list_slideshows`, change it, send it back; a concurrent edit is last-write-wins.
+- **The GIF URL never changes** across updates. `delete_slideshow` retires it; the canvas and its designs stay.
+
+The web editor is still the place for drag-and-drop reordering and live playback: each row's `edit_url` is `/canvases/{canvasId}/slideshows?slideshow={id}`, open only while the canvas is public.
 
 ## Rules
 
 | Constraint            | Limit                                                                                                    |
 | --------------------- | -------------------------------------------------------------------------------------------------------- |
 | Frames per slideshow  | 2–10; array order is play order; a design may repeat                                                     |
-| Frame delay           | 100–60,000 ms (a new frame starts at 1000); a GIF stores centiseconds, so values round up to a multiple of 10 |
+| Frame delay           | 100–60,000 ms, required on every frame (the web editor starts a new one at 1000); a GIF stores centiseconds, so values round up to a multiple of 10 |
 | `loop_count`          | 0–99 — total plays: `0` loops forever, `1` plays once, `n` plays n times                                  |
 | Name                  | ≤100 chars                                                                                               |
 | Frame designs         | the base design or a variant of the same canvas; templates must show at least 2 different designs         |
@@ -45,11 +60,11 @@ https://cdn.ogdynamic.com/g/{slideshowId}?{fieldId}=value   // personalized — 
 - **Same `fieldId`s wherever the meaning is the same** so one set of params personalizes the whole GIF. A param only reaches frames that declare it — `?headline=…` changes the frames carrying `headline` and leaves the others as designed, so check `get_canvas` → `override_fields` on every frame.
 - **Every frame is a finished image**: guard dynamic copy with `lineClamp` + `textOverflow: "ellipsis"` as for any canvas — a GIF can't scroll, and overflowing text lands in every loop.
 - **Design for 256 colors**: flat fills, bold type, few gradients; avoid thin light text on gradients. Prefer fewer, longer-held frames over many quick ones — bytes grow with frames × area (the shipped templates are 1200×500 and 1200×600).
-- **`loop_count`**: `0` for evergreen banners; `1` (or a small `n`) when the animation is an introduction and the still image carries the message. Timing and loop can only be changed in the web editor, so a package's blueprint is what an MCP-created slideshow gets.
+- **`loop_count`**: `0` for evergreen banners; `1` (or a small `n`) when the animation is an introduction and the still image carries the message. A template's blueprint is only the starting point — `update_slideshow` retimes, reorders, or re-loops it.
 
 ## Template packages
 
-Slideshows ship inside templates as `extensions.slideshows`; `list_templates {type: "slideshows"}` lists the templates that carry them (e.g. `emailFlashSaleSlideshow`) and `create_canvas` — default `scope: "template"` — provisions each one. A blueprint names frames by variant slug (`null` is the base design):
+Slideshows ship inside templates as `extensions.slideshows`; `list_templates {type: "slideshows"}` lists the templates that carry them (e.g. `emailFlashSaleSlideshow`) and `create_canvas` — default `scope: "template"` — provisions each one as a row that `update_slideshow` can then change. A blueprint names frames by variant slug (`null` is the base design):
 
 ```jsonc
 "variants": [{ "slug": "offer", "name": "Offer", "file": "variants/offer.json" }, { "slug": "cta", "name": "CTA", "file": "variants/cta.json" }],
@@ -60,14 +75,14 @@ Slideshows ship inside templates as `extensions.slideshows`; `list_templates {ty
                 { "variant": "cta",   "delay_ms": 3200 } ] }] }
 ```
 
-Every frame's design must share the base design's exact `width`×`height` (each GIF frame is one image). The blueprint shapes (`SlideshowBlueprint`, `SlideshowFrameBlueprint`) are in `ogdynamic-canvas/schema.json`.
+Every frame's design must share the base design's exact `width`×`height` (each GIF frame is one image). The blueprint shapes (`SlideshowBlueprint`, `SlideshowFrameBlueprint`) are in `ogdynamic-canvas/schema.json`. For one design as a still image instead, use `scope: "design"` + `active_variant` — no slideshow is created.
 
 ## Workflow
 
-1. `list_templates {type: "slideshows"}` — each row lists its designs (`variants`) and the canvas size.
-2. `create_canvas {name, template}` — the whole package comes along; `extensions.slideshows[]` carries each GIF's `image_url`, `loop_count`, and `frames_count`. For one frame as a still image instead, use `scope: "design"` + `active_variant` (no slideshow is created).
-3. Restyle the frames like any variants: `get_canvas {id: variantId}` → `update_canvas {id, items, updated_at}`. Variants restyle, never rewire — same node `id`s, `fieldId`s, and size on every frame.
-4. Serve `image_url`, appending `?{fieldId}=value` params (percent-encoded).
+1. **Get a slideshow** — either `list_templates {type: "slideshows"}` (each row lists its designs, `variants`, and the canvas size) → `create_canvas {name, template}`, which provisions the package's slideshow along with its designs; or `create_slideshow` on a public base canvas that already has the designs it needs.
+2. **Restyle the frames** like any variants: `get_canvas {id: variantId}` → `update_canvas {id, items, updated_at}`. Variants restyle, never rewire — same node `id`s, `fieldId`s, and size on every frame.
+3. **Set the sequence** — `list_slideshows {canvasId}` → `update_slideshow {id, name, loop_count, frames}`, naming each frame's design by variant id.
+4. **Serve** `image_url`, appending `?{fieldId}=value` params (percent-encoded).
 
 ## Example
 
@@ -78,7 +93,8 @@ list_templates { type: "slideshows" }
 create_canvas { name: "Spring sale", template: "emailFlashSaleSlideshow" }
 // → { id: "01J…", image_url: "https://cdn.ogdynamic.com/c/01J…", edit_url: "{app}/canvases/01J…/edit",
 //     variants: [{ id: "01K…", name: "Offer", slug: "offer",
-//                  variant_url: "https://cdn.ogdynamic.com/c/01J…?_variant=offer&_updatedAt=…", edit_url }, …],
+//                  variant_url: "https://cdn.ogdynamic.com/c/01J…?_variant=offer&_updatedAt=…", edit_url },
+//                { id: "01L…", name: "CTA", slug: "cta", … }],
 //     extensions: { slideshows: [{ id: "01M…", name: "Flash sale loop", loop_count: 0, frames_count: 3,
 //                                  image_url: "https://cdn.ogdynamic.com/g/01M…" }] } }
 
@@ -86,8 +102,24 @@ get_canvas { id: "01J…" }                       // the hook frame: label, firs
 update_canvas { id: "01J…", updated_at: "…",    // restyle the hook — same fieldIds, same 1200×500
     items: [ /* … */ ] }
 
+// Hold the offer frame longer and show the CTA twice — same GIF URL
+update_slideshow { id: "01M…", name: "Flash sale loop", loop_count: 0,
+    frames: [ { delay_ms: 2600 },                      // base design: no variant_id
+              { variant_id: "01K…", delay_ms: 4000 },  // offer
+              { variant_id: "01L…", delay_ms: 3200 },  // cta
+              { variant_id: "01L…", delay_ms: 3200 } ] }
+list_slideshows { canvasId: "01J…" }            // → { canvas_id: "01J…", slideshows: [{ id: "01M…", …, frames: […] }] }
+
 // https://cdn.ogdynamic.com/g/01M…                                              → as designed, looping forever
 // https://cdn.ogdynamic.com/g/01M…?first_name=Ada&discount=30%25&code=SPRING30  → personalized
+```
+
+A second sequence on a canvas that already has its designs:
+
+```jsonc
+get_canvas { id: "01J…" }                       // → variants: [{ id: "01K…", … }, { id: "01L…", … }]
+create_slideshow { canvasId: "01J…", name: "Teaser", loop_count: 1,
+    frames: [ { delay_ms: 1200 }, { variant_id: "01L…", delay_ms: 2600 } ] }
 ```
 
 ## Pre-flight QA
@@ -95,4 +127,4 @@ update_canvas { id: "01J…", updated_at: "…",    // restyle the hook — same
 - Play the downloaded GIF in a browser — a static preview shows one frame only. Check frame count, order, each delay, and the loop.
 - Personalize with a short and a long value per field; long values must clamp, never overflow their frame.
 - Look at the first and the last frame as stills.
-- A 403 means the canvas is `private`; a squashed frame means its variant was drawn at another size; a param that changes nothing means no frame declares that `fieldId`.
+- A 403 means the canvas is `private`; a squashed frame means its variant was drawn at another size; a param that changes nothing means no frame declares that `fieldId`; the wrong design on a frame means its `variant_id` names the wrong variant — match ids against `get_canvas` → `variants`.
