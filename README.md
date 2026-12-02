@@ -1,12 +1,13 @@
 # ogdynamic-skills
 
-Agent skills for [**ogdynamic**](https://ogdynamic.com/), the OG image platform. They teach AI agents how to design canvases and generate OG images for ogdynamic users.
+Agent skills for [**ogdynamic**](https://ogdynamic.com/), the OG image platform. They teach AI agents how to design canvases, generate OG images, and build slideshows for ogdynamic users.
 
 ## Skills
 
 | Skill    | Path                          | For                 | What it covers                                                                                                                                                          |
 | -------- | ----------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ogdynamic-canvas` | [`ogdynamic-canvas/`](ogdynamic-canvas/SKILL.md) | ogdynamic app users | Designing canvases and OG images: starting from templates, editing designs, fonts, colors, layouts, dynamic content, variant designs (alternate themes behind one image URL), and publishing. `SKILL.md` carries 50 popular fonts with weights; bundled `scripts/fonts.py` checks any other family against the full registered set (`cdn.ogdynamic.com/fonts/index.json`), and `schema.json` holds every style option and size limit. |
+| `ogdynamic-canvas` | [`ogdynamic-canvas/`](ogdynamic-canvas/SKILL.md) | ogdynamic app users | Designing canvases and OG images: starting from templates and template packages, editing designs, fonts, colors, layouts, dynamic content, variant designs (alternate themes behind one image URL), and publishing. `SKILL.md` carries 50 popular fonts with weights; bundled `scripts/fonts.py` checks any other family against the full registered set (`cdn.ogdynamic.com/fonts/index.json`), and `schema.json` holds every style option and size limit. |
+| `ogdynamic-slideshow` | [`ogdynamic-slideshow/`](ogdynamic-slideshow/SKILL.md) | ogdynamic app users | Slideshows — animated GIFs that step through a canvas's variant designs at `/g/{id}`: the slideshow tools (`list_slideshows`, `create_slideshow`, `update_slideshow`, `delete_slideshow`), slideshow template packages, designing frames, personalizing by URL, frame and loop limits, and GIF design rules. |
 
 ## Installing
 
@@ -59,8 +60,9 @@ Requires Node.js 22.20+. From your project root:
 # Interactive — pick the skills and the agents to install them to
 npx skills add ogdynamic-app/skills
 
-# Just the canvas skill
+# Just one skill
 npx skills add ogdynamic-app/skills --skill ogdynamic-canvas
+npx skills add ogdynamic-app/skills --skill ogdynamic-slideshow
 
 # Target a specific agent, e.g. Claude Code
 npx skills add ogdynamic-app/skills --skill ogdynamic-canvas -a claude-code

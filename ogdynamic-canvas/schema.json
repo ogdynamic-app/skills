@@ -1,7 +1,7 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "Canvas template definition",
-    "description": "A predefined canvas template. The document shape matches a persisted canvas exactly (width/height/background/items) — the create flow clones it into a new canvas for the user. The seeder upserts every *.json file in this directory by ident_name and prunes rows that no longer exist, so the files are the source of truth. Hard limits (not expressible here): at most 500 nodes per document and 32 levels of nesting.",
+    "description": "A predefined canvas template. The document shape matches a persisted canvas exactly (width/height/background/items) — the create flow clones it into a new canvas for the user. The seeder upserts every *.json file in this directory by ident_name and prunes rows that no longer exist, so the files are the source of truth. Hard limits (not expressible here): at most 500 nodes per document and 32 levels of nesting. To validate a canvas document before an MCP write, check width/height, the root Fill against #/definitions/Fill, and every node of items against #/definitions/CanvasNode — the remaining top-level keys describe template files and are never sent to the tools.",
     "type": "object",
     "required": [
         "ident_name",
@@ -22,6 +22,11 @@
             "description": "Stable unique key in camelCase; must match the file name. Used by the seeder (upsert/prune) and the store-from-template flow."
         },
         "name": { "type": "string", "maxLength": 150 },
+        "base_label": {
+            "type": ["string", "null"],
+            "maxLength": 60,
+            "description": "Optional display label for the base slide in the gallery carousel and preview modal when the template ships variants (defaults to \"Base\")."
+        },
         "description": { "type": ["string", "null"], "maxLength": 255 },
         "category": {
             "type": "array",
@@ -36,12 +41,22 @@
             "type": "array",
             "description": "Root layers. Convention: one root Body group sized \"100%\" × \"100%\" with display: flex holds the layout; build flex-first and use position: absolute only for decorations that must escape the flow.",
             "items": { "$ref": "#/definitions/CanvasNode" }
+        },
+        "variants": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "Optional ordered variant designs shipped with this template (0–20). Each entry either references a standalone file inside a bundle directory (`file`) or inlines `background` and `items`. A canvas created from the template gets one canvas variant per entry, keeping its slug and name.",
+            "items": { "$ref": "#/definitions/TemplateVariant" }
+        },
+        "extensions": {
+            "$ref": "#/definitions/TemplateExtensions",
+            "description": "Optional canvas-extension blueprints provisioned on top of the canvas family when a user uses this template (e.g. slideshows)."
         }
     },
     "definitions": {
         "Fill": {
             "type": "object",
-            "description": "Background fill — all four keys are always present; kind selects which branch paints. Solid colors use kind solid + color; layered or repeating gradients use kind image + a CSS background-image source. url() never renders — photos go in image nodes (src), not fills.",
+            "description": "Background fill — all four keys are always present; kind selects which branch paints. Solid colors use kind solid + color; layered or repeating gradients use kind image + a CSS background-image source. url() never renders — photos go in image nodes (src), not fills. This schema and the editor expect all four keys on every Fill — keep all three branches populated even when inactive, so the editor's fill-switcher hydrates; the server alone would accept the active branch by itself, but no other key is allowed.",
             "required": ["kind", "color", "gradient", "image"],
             "properties": {
                 "kind": { "enum": ["solid", "gradient", "image"] },
@@ -114,7 +129,7 @@
                     "minLength": 1,
                     "maxLength": 10000,
                     "pattern": "\\S",
-                    "description": "Text nodes only. Empty or whitespace-only text renders nothing and breaks the next save — use a group with a background Fill for invisible boxes."
+                    "description": "Text nodes only. Empty or whitespace-only text renders nothing — use a group with a background Fill for invisible boxes."
                 },
                 "src": {
                     "type": "string",
@@ -126,7 +141,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20480,
-                    "description": "Shape nodes only: sanitized SVG markup (an <svg> root, viewBox preferred), ≤ 20480 bytes — the natural fit for banners, email headers, icons, and decorative motifs. Shapes are forbidden children/dynamic/fieldId; the server namespaces internal ids with the node id at save."
+                    "description": "Shape nodes only: sanitized SVG markup (an <svg> root, viewBox preferred), ≤ 20480 bytes after sanitization (512 KB raw input cap) — the natural fit for banners, email headers, icons, and decorative motifs. Only allow-listed elements survive the save-time sanitizer: svg, g, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, defs, linearGradient, radialGradient, stop, clipPath, mask, use, title, desc. Write presentation attributes directly (fill, stroke, opacity, transform, …) — class, style, data-*/aria-*, comments, <style>/<filter>/<pattern>, and external href/url() references are stripped; root width/height are dropped and internal ids become {nodeId}--{id}. Shapes are forbidden children/dynamic/fieldId."
                 },
                 "children": {
                     "type": "array",
@@ -135,12 +150,12 @@
                 },
                 "dynamic": {
                     "type": "boolean",
-                    "description": "Marks content swappable at render time via a flat ?{fieldId}=value query param. Requires fieldId. Dynamic text should pair maxLines (or lineClamp) + textOverflow ellipsis so long overrides truncate instead of overflowing. Invalid on shape nodes."
+                    "description": "Marks content swappable at render time via a flat ?{fieldId}=value query param. Requires fieldId. Dynamic text should pair lineClamp + textOverflow ellipsis so long overrides truncate instead of overflowing. Invalid on shape nodes."
                 },
                 "fieldId": {
                     "type": "string",
                     "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_]{0,63}$",
-                    "description": "Override key, required when dynamic is true. Word characters only; must not start with an underscore (the `_` prefix is reserved for system params: _updatedAt, _variant, _key). Every variant of a canvas keeps the base's field ids — integrations send the same params to every design. Invalid on shape nodes."
+                    "description": "Override key, required when dynamic is true. Word characters only; must not start with an underscore — the `_` prefix is reserved for system params (_updatedAt, _variant, _key, _variant_id). Every variant of a canvas keeps the base's field ids — integrations send the same params to every design. Invalid on shape nodes."
                 },
                 "background": {
                     "$ref": "#/definitions/Fill",
@@ -193,7 +208,7 @@
         },
         "NodeStyle": {
             "type": "object",
-            "description": "camelCase CSS properties, passed verbatim to the Takumi engine (numbers are px). Canonical rules: flow children of a flex/grid parent need no position and no left/top — the flow owns their placement; position: absolute (with left/top, never bottom/right/inset — those keys are deliberately absent here) is for decorations escaping the flow, position: relative is for parents that anchor them; omit position for normal flow (static is the default — never write it). Colors, gradients, and patterns live in the node's background Fill — never style.backgroundColor/style.backgroundImage (backgroundSize/Position/Repeat are the style-level companions of a Fill's image branch). padding/margin accept 1–4 value shorthand strings; every other property is a longhand (no border:, use borderWidth + borderStyle + borderColor). No kebab-case, no nested values, no null.",
+            "description": "camelCase CSS properties, passed verbatim to the rendering engine. A bare number is px, except for the unitless properties (opacity, zIndex, fontWeight, flexGrow, flexShrink, lineHeight, order, aspectRatio, lineClamp). Canonical rules: flow children of a flex/grid parent need no position and no left/top — the flow owns their placement; position: absolute (with left/top, never bottom/right/inset — those keys are deliberately absent here) is for decorations escaping the flow, position: relative is for parents that anchor them; omit position for normal flow (static is the default — never write it). Colors, gradients, and patterns live in the node's background Fill — never style.backgroundColor/style.backgroundImage (backgroundSize/Position/Repeat are the style-level companions of a Fill's image branch). padding/margin accept 1–4 value shorthand strings; every other property is a longhand (no border:, use borderWidth + borderStyle + borderColor). No kebab-case, no nested values, no null. A node's declarations parse as one block: one invalid value on a recognized property (a 3D transform, translate(10px) or skew(10deg) — each takes two arguments) drops every style on that node.",
             "additionalProperties": false,
             "propertyNames": { "pattern": "^[a-z][a-zA-Z0-9]*$" },
             "minProperties": 1,
@@ -222,11 +237,14 @@
                     ]
                 },
                 "boxSizing": { "enum": ["content-box", "border-box"] },
-                "zIndex": { "type": ["number", "string"], "description": "Stacking order among positioned siblings; set it when absolute decorations overlap a content body (the body itself takes position relative)." },
+                "zIndex": {
+                    "type": ["number", "string"],
+                    "description": "Stacking order among positioned siblings; set it when absolute decorations overlap a content body (the body itself takes position relative)."
+                },
                 "order": { "type": "number" },
                 "width": {
                     "$ref": "#/definitions/Length",
-                    "description": "Explicit box width. Required on image nodes; on text nodes only when load-bearing (wrap width); on groups for fixed panels. Image and shape nodes always use a px number. Absent means auto-sized — the editor overlay and inspector read exactly this property."
+                    "description": "Explicit box width. Required on image nodes as a px number (percentages cannot size an image — resolve them against the layout); image and shape nodes always use a px number; on text nodes only when load-bearing (wrap constraint); on groups for fixed panels. Absent means auto-sized — the editor overlay and inspector read exactly this property."
                 },
                 "height": {
                     "$ref": "#/definitions/Length",
@@ -439,14 +457,17 @@
                 "filter": { "type": "string" },
                 "backdropFilter": { "type": "string" },
                 "mixBlendMode": { "type": "string" },
-                "transform": { "type": "string" },
+                "transform": {
+                    "type": "string",
+                    "description": "2D functions only: translate(x, y), translateX/Y, scale, scaleX/Y, rotate, skew(x, y), skewX/Y, matrix. translate and skew take two arguments in CSS; there are no 3D functions."
+                },
                 "transformOrigin": { "$ref": "#/definitions/Length" },
                 "rotate": { "type": "string" },
                 "clipPath": { "type": "string" },
                 "color": { "type": "string" },
                 "fontFamily": {
                     "type": "string",
-                    "description": "Must be one of the render service's registered families: Alfa Slab One, Anton, Architects Daughter, Archivo Black, Arvo, Bebas Neue, Bitter, Bricolage Grotesque, Caveat, Cormorant Garamond, Crimson Text, Dancing Script, DM Mono, DM Sans, DM Serif Display, EB Garamond, Epilogue, Fira Code, Fira Sans, Fraunces, Geist, Great Vibes, IBM Plex Mono, IBM Plex Sans, Indie Flower, Inter, JetBrains Mono, Josefin Slab, Karla, Lato, Libre Baskerville, Libre Franklin, Lobster, Lora, Manrope, Merriweather, Montserrat, Newsreader, Noto Sans, Nunito, Nunito Sans, Old Standard TT, Open Sans, Oswald, Outfit, Pacifico, Permanent Marker, Playfair Display, Plus Jakarta Sans, Poppins, Proza Libre, PT Serif, Public Sans, Raleway, Roboto Flex, Roboto Mono, Roboto Slab, Rosarivo, Sacramento, Satisfy, Source Code Pro, Source Sans 3, Space Grotesk, Space Mono, Work Sans, Zilla Slab."
+                    "description": "Must be an exact family name from the render service's font index (https://cdn.ogdynamic.com/fonts/index.json, 300+ families) — never a slug (inter) or an unregistered family. Verify with scripts/fonts.py check \"<Family>\" (exit 1 = not registered); SKILL.md lists 50 popular families with weights."
                 },
                 "fontSize": { "$ref": "#/definitions/Length" },
                 "fontWeight": { "type": ["number", "string"] },
@@ -494,13 +515,9 @@
                 "overflowWrap": {
                     "enum": ["normal", "anywhere", "break-word"]
                 },
-                "maxLines": {
-                    "type": "number",
-                    "description": "Clamp dynamic copy to N lines — pair with textOverflow: ellipsis."
-                },
                 "lineClamp": {
                     "type": "number",
-                    "description": "Alias of maxLines."
+                    "description": "Clamp dynamic copy to N lines — pair with textOverflow: ellipsis. Use this, not maxLines, which does not clamp."
                 },
                 "objectFit": {
                     "enum": ["fill", "contain", "cover", "scale-down", "none"]
@@ -514,6 +531,102 @@
                 { "type": "string", "maxLength": 64 }
             ],
             "description": "CSS length — bare numbers are px; strings allow %, ch, and 1–4 value shorthands where noted."
+        },
+        "TemplateVariant": {
+            "type": "object",
+            "description": "One variant design in a template package. In a bundle directory, reference a relative variant JSON via `file`; in a flat template, inline `background` and `items`.",
+            "required": ["slug", "name"],
+            "properties": {
+                "slug": {
+                    "type": "string",
+                    "maxLength": 30,
+                    "pattern": "^[a-z0-9](?:[a-z0-9_-]{0,28}[a-z0-9])?$",
+                    "description": "Unique lowercase URL handle within the template family (becomes `canvases.variant_slug`)."
+                },
+                "name": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "description": "Short display label shown in the gallery filmstrip and the editor's 80px variant cards."
+                },
+                "file": {
+                    "type": "string",
+                    "description": "Relative path to the variant JSON file inside the bundle directory (e.g. `variants/emerald.json`)."
+                },
+                "width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1920,
+                    "description": "Optional; defaults to the base template's width. Variants that a slideshow steps through must share the base's size."
+                },
+                "height": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1920,
+                    "description": "Optional; defaults to the base template's height."
+                },
+                "background": { "$ref": "#/definitions/Fill" },
+                "items": {
+                    "type": "array",
+                    "items": { "$ref": "#/definitions/CanvasNode" }
+                }
+            },
+            "oneOf": [
+                { "required": ["file"] },
+                { "required": ["background", "items"] }
+            ]
+        },
+        "TemplateExtensions": {
+            "type": "object",
+            "description": "Canvas extensions a template ships (1–5 slideshows), keyed by extension type. They are provisioned as real objects — animated GIFs at /g/{id} — the moment a canvas is created from the template with the default `template` scope; the `design` scope creates none of them.",
+            "additionalProperties": false,
+            "properties": {
+                "slideshows": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "items": { "$ref": "#/definitions/SlideshowBlueprint" }
+                }
+            }
+        },
+        "SlideshowBlueprint": {
+            "type": "object",
+            "description": "A frame sequence over the template's design family. Every design it steps through must share the base design's exact width × height (each GIF frame is one image), and the frames must show at least 2 different designs.",
+            "required": ["name", "loop_count", "frames"],
+            "additionalProperties": false,
+            "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                "loop_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99,
+                    "description": "Total plays: 0 = loop forever, 1 = play once, n = n plays."
+                },
+                "frames": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 10,
+                    "items": { "$ref": "#/definitions/SlideshowFrameBlueprint" }
+                }
+            }
+        },
+        "SlideshowFrameBlueprint": {
+            "type": "object",
+            "description": "One frame: the design it paints and how long it stays on screen. Frames play in array order and a design may repeat.",
+            "required": ["variant", "delay_ms"],
+            "additionalProperties": false,
+            "properties": {
+                "variant": {
+                    "type": ["string", "null"],
+                    "maxLength": 30,
+                    "description": "Variant slug from `variants[]`, or null for the base canvas."
+                },
+                "delay_ms": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 60000,
+                    "description": "How long the frame stays on screen. A GIF stores centiseconds, so the value rounds up to a multiple of 10."
+                }
+            }
         }
     }
 }
