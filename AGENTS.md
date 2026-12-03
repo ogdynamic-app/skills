@@ -4,7 +4,7 @@ This repo distributes agent **skills** for [ogdynamic](https://ogdynamic.com), t
 
 ## The skills
 
-- [`ogdynamic-canvas/SKILL.md`](ogdynamic-canvas/SKILL.md) — designing ogdynamic canvases (OG/social images): document format, validation limits, fonts, flex-first layout, dynamic overrides, variants, template packages, renders. **Read it before authoring or editing any canvas `items` tree.**
+- [`ogdynamic-canvas/SKILL.md`](ogdynamic-canvas/SKILL.md) — designing ogdynamic canvases (OG/social images, banners): document format, validation limits, fonts, flex-first layout, SVG shapes, dynamic overrides, variants, template packages, renders. **Read it before authoring or editing any canvas `items` tree.**
 - [`ogdynamic-slideshow/SKILL.md`](ogdynamic-slideshow/SKILL.md) — slideshows (animated GIFs stepping through a canvas's variant designs): the slideshow MCP tools (list, create, update, delete), slideshow template packages, the `/g/{id}` URL, frame and loop limits, GIF design rules. Builds on the canvas skill.
 - [`ogdynamic-canvas/schema.json`](ogdynamic-canvas/schema.json) — machine-readable contract (every style property, enum, and cap). Validate each node of `items` against its `CanvasNode` definition before sending it to any tool.
 - `ogdynamic-canvas/scripts/fonts.py` — font checker. `fontFamily` must be an exact registered family from <https://cdn.ogdynamic.com/fonts/index.json>; verify with `check "<Family>"` (exit 1 = not registered).

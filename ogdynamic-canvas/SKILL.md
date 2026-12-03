@@ -1,6 +1,6 @@
 ---
 name: ogdynamic-canvas
-description: Design ogdynamic canvases (OG/social images) through the ogdynamic MCP tools — create from templates or template packages, edit the document JSON, add variant designs (alternate themes behind one image URL), override dynamic layers, publish renders. Use when creating, editing, or rendering ogdynamic canvases, canvas variants, or OG images. Read before authoring a canvas items tree.
+description: Design ogdynamic canvases (OG/social images, banners, email headers) through the ogdynamic MCP tools — create from templates or template packages, edit the document JSON, add variant designs (alternate themes behind one image URL), override dynamic layers, publish renders. Use when creating, editing, or rendering ogdynamic canvases, canvas variants, OG images, or banners, or adding SVG shapes and decoration to them. Read before authoring a canvas items tree.
 ---
 
 # ogdynamic canvas skill
@@ -104,7 +104,7 @@ Strict 11-key allow-list; unknown keys anywhere are rejected:
     "src": "https://…",  // image nodes only, remote http(s) URL, ≤2048 chars — the only way to render a photo
     "svg": "<svg …>",    // shape nodes only: sanitized SVG markup, ≤20,480 bytes; a shape
                          //   is a leaf — no children, and dynamic/fieldId are invalid on it
-    "children": [],      // group nodes only
+    "children": [],      // group nodes only — never on a shape (see Shapes)
     "dynamic": true,     // content swappable at render time (invalid on shape nodes)
     "fieldId": "title",  // override key, `[a-zA-Z0-9][a-zA-Z0-9_]{0,63}`, no leading `_`
     "background": {},    // per-node Fill, same contract as the root
@@ -171,6 +171,26 @@ The complete machine-readable inventory — every property, enum, and cap — is
 - `borderRadius` takes 1–4 values and the elliptical `widths / heights` blob syntax (`"62% 55% 45% 58% / 38% 45% 55% 42%"`); per-corner keys only when a single corner must differ.
 - `backgroundImage` is layered/repeating CSS gradients only — `url()` does not render (see Fill).
 - Dynamic text pairs `lineClamp` with `textOverflow: "ellipsis"` so overrides truncate instead of overflowing. Never `maxLines`: it compiles to a property that only clamps inside a fragmentation context, so the text overflows.
+
+### Shapes
+
+A shape node is one `<svg>` document — how icons, blobs, waves, and decorative artwork get drawn without a photo. It is a **leaf**:
+
+```jsonc
+{ "id": "motif-disc", "type": "shape", "name": "Disc",   // id, type, name, style, svg — no other keys
+  "style": { "position": "absolute", "left": 40, "top": 40, "width": 280, "height": 280 },
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 300 300\"><circle cx=\"150\" cy=\"150\" r=\"150\" fill=\"#818cf8\"/></svg>" }
+```
+
+- **Never `children` on a shape — not even `[]`.** The key alone fails validation (`dynamic` and `fieldId` are out too: shapes can't be overridden). `children` is a group key: group nodes only, never a text, image, or shape node.
+- **One motif per shape node.** Neither one giant SVG holding the whole banner nor a node per circle — split along the lines a person would edit: a disc, a ring, a wave, a logo, or a confetti field whose many paths stay inside one SVG. Each shape is its own editor layer (name, position, size, SVG source, color pickers), so a motif can be moved, resized, recolored, or swapped alone, while the parts of one SVG only ever move together. Group related shapes under a named group; the shipped templates hold 1–4 shapes per group, typically a few hundred bytes of markup each.
+- **Every shape is self-contained.** Internal ids are namespaced with the node id at save, so `url(#…)` and `<use href="#…">` resolve only inside the same node's markup — each shape carries its own `<defs>`; gradients and clip paths can't be shared between nodes.
+- **Sizing**: `style.width`/`height` (px) size the box and a `viewBox` scales the markup into it, letterboxed by default (`xMidYMid meet`) — include a `viewBox` and match the box to its aspect; root `width`/`height` are stripped at save.
+- **What survives the save-time sanitizer**: `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `defs` with gradients / `clipPath` / `mask`, `use`; presentation attributes written inline (`fill`, `stroke`, `stroke-width`, `opacity`, `fill-opacity`, `transform`…). Stripped: `class`, `style`, `<style>`, `<filter>`, `<pattern>`, `<image>`, `stroke-dasharray`, `data-*`/`aria-*`, external references — and `fill="url(#…)"` outlives the `<pattern>` it pointed to, so artwork that leans on any of these degrades without an error. An element with no `fill` of its own or inherited paints **black**; write `fill="none"` for stroke-only work.
+- **Copy never goes in SVG `<text>`** — `font-family`, `font-size`, `font-weight`, and `text-anchor` are stripped, so it can't be styled. Use text nodes.
+- **Keep it recolorable.** The editor gives a shape one color picker per distinct `fill`/`stroke` value. Paint on the root `<svg>` or a `<g>` so children inherit — few values, one-click recolors — and write each color one way (`#818cf8` and `rgb(129, 140, 248)` are two pickers). Gradient `stop-color`s get none.
+- **Banners: add color.** On a banner or email header, dress the copy with a few colorful shapes — discs, rings, waves, sparkles, a grid — as absolute shapes behind the content (see position rules), bleeding off the edges where it helps; soften a large one with `fill-opacity` so the copy stays readable.
+- **Default palette: Tailwind CSS.** When the user names no colors, work from the Tailwind palette (e.g. `indigo-500`, `teal-400`, `slate-900`): one gray plus one or two accent hues, written as hex. **Lighter shades read better on dark canvases** — take accents and shapes from the 300–400 range there (700+ blends in); on a light canvas use 500–600.
 
 ### Fonts
 
@@ -244,11 +264,11 @@ Validation is strict — a passing document always renders, so fix errors instea
 
 ## Conventions
 
-- Every node gets `id`, `type`, `name`, `children: []`; every `background` is a complete Fill (all three branches).
+- Every node gets `id`, `type`, `name`; `children` on group nodes only — **never on a shape**; every `background` is a complete Fill (all three branches).
 - Build the flex-first skeleton from Layout; style pills directly on the text node (a solid `background` Fill + `borderRadius` + vertical-centering `padding`) — never a wrapper group around lone text.
 - Prefer one `borderRadius` (1–4 values, elliptical `w / h` for blobs) over per-corner keys; per-corner only when one corner differs.
 - **Dividers**: never a dedicated node — give the nearest element a border instead: `borderWidth` (single value = all sides, or 4 values `"top right bottom left"`, e.g. `"0 0 1px 0"` for a bottom rule, `"0 0 0 1px"` for a left rule) + `borderStyle: "solid"` + `borderColor`. Add a sized group node with a solid `background` only when the line must be narrower than that element.
-- **Banners, email headers, decorative motifs**: draw them as shape nodes — a shape is just an `svg` string, so icons, blobs, geometric patterns, and decorative artwork render without photos or wrapper groups. Stay under the 20 KB cap, include a `viewBox`, and size the node with px `width`/`height`. Keep to the allow-listed elements (shapes, `g`, `defs` with gradients / `clipPath` / `mask`, `use`, `text`) and write presentation attributes directly (`fill`, `stroke`, `opacity`…) — `class`, `style`, `<style>`, `<filter>`, `<pattern>`, and external references are stripped at save, so artwork that leans on them silently degrades.
+- **Banners, email headers, decorative motifs**: draw them as shape nodes — a few colorful shapes behind the copy, one motif per node. Shapes has the markup rules, sizing, and the default palette.
 - Pick a **three-role font set** from the registered table: display family for headings, body for descriptions, mono for kickers/tags/footers.
 - Mark main copy `dynamic: true` with readable `fieldId`s (`title`, `author`, `cta`); use readable unique ids (`tpl-title`).
 - **Variants restyle, never rewire**: start from the base (or a sibling) and change fills, colors, fonts, and layout — keep node `id`s, `fieldId`s, and canvas size.
@@ -256,7 +276,7 @@ Validation is strict — a passing document always renders, so fix errors instea
 
 ## Pre-flight QA
 
-- Every node checked against `schema.json`'s `CanvasNode`: Fill objects complete (all three branches, `stops`); no shorthand/kebab keys; nothing outside the 11-key node list; sizes in the style, never first-class; image and shape nodes sized with px `width` + `height`; backgrounds in the Fill, never `style.backgroundColor`; shape nodes carry `svg` and never `children`/`dynamic`/`fieldId`.
+- Every node checked against `schema.json`'s `CanvasNode`: Fill objects complete (all three branches, `stops`); no shorthand/kebab keys; nothing outside the 11-key node list; sizes in the style, never first-class; image and shape nodes sized with px `width` + `height`; backgrounds in the Fill, never `style.backgroundColor`; `children` on group nodes only — a shape must not carry the key at all (not even `[]`), nor `dynamic`/`fieldId`; shape markup sticks to the allow-listed elements and attributes, with an explicit `fill` on every painted element.
 - No empty/whitespace-only `text`; dynamic copy has `lineClamp` + ellipsis; no 3D transforms or one-argument `translate`/`skew`; footer pinned by flow, not `top`.
 - Render downloaded and visually checked with ≥2 content variations (short + long override values), plus `config[intent]=twitter` when that target matters; every variant checked through its own `variant_url`.
 - Exports roundtrip: strip server fields (`id`, `image_url`, `override_fields`, `parent_id`, `variant_slug`, `variants`, `variant_url`, timestamps); no `null` node or style values.
@@ -299,13 +319,13 @@ Validation is strict — a passing document always renders, so fix errors instea
         "style": { "width": "100%", "height": "100%", "display": "flex",
                    "flexDirection": "column", "justifyContent": "center", "padding": "80px" },
         "children": [
-            { "id": "badge", "type": "text", "name": "Badge", "children": [],
+            { "id": "badge", "type": "text", "name": "Badge",
               "background": { "kind": "solid", "color": "#14b8a6", "gradient": { "type": "linear", "angle": 135, "stops": [] }, "image": { "source": null } },
               "style": { "color": "#042f2e", "fontFamily": "Inter",
                          "fontSize": 20, "fontWeight": "600", "padding": "8px 16px",
                          "borderRadius": 9999, "textTransform": "uppercase" },
               "text": "v2.0 is live" },
-            { "id": "headline", "type": "text", "name": "Headline", "children": [],
+            { "id": "headline", "type": "text", "name": "Headline",
               "dynamic": true, "fieldId": "title",
               "style": { "width": 900, "color": "#f8fafc", "fontFamily": "Space Grotesk", "fontSize": 72,
                          "fontWeight": "700", "lineHeight": 1.1, "marginTop": 24,

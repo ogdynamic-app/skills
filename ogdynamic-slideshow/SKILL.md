@@ -59,7 +59,7 @@ https://cdn.ogdynamic.com/g/{slideshowId}?{fieldId}=value   // personalized — 
 - **First and last frames stand alone**: clients that don't animate GIFs (Outlook on Windows is the usual one) freeze on the first frame, and a finite loop ends on the last.
 - **Same `fieldId`s wherever the meaning is the same** so one set of params personalizes the whole GIF. A param only reaches frames that declare it — `?headline=…` changes the frames carrying `headline` and leaves the others as designed, so check `get_canvas` → `override_fields` on every frame.
 - **Every frame is a finished image**: guard dynamic copy with `lineClamp` + `textOverflow: "ellipsis"` as for any canvas — a GIF can't scroll, and overflowing text lands in every loop.
-- **Design for 256 colors**: flat fills, bold type, few gradients; avoid thin light text on gradients. Prefer fewer, longer-held frames over many quick ones — bytes grow with frames × area (the shipped templates are 1200×500 and 1200×600).
+- **Design for 256 colors**: flat fills, bold type, few gradients; colorful shape nodes are fine — one motif per node (see Shapes in the `ogdynamic-canvas` skill); avoid thin light text on gradients. Prefer fewer, longer-held frames over many quick ones — bytes grow with frames × area (the shipped templates are 1200×500 and 1200×600).
 - **`loop_count`**: `0` for evergreen banners; `1` (or a small `n`) when the animation is an introduction and the still image carries the message. A template's blueprint is only the starting point — `update_slideshow` retimes, reorders, or re-loops it.
 
 ## Template packages
