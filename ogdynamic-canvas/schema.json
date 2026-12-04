@@ -108,7 +108,7 @@
         },
         "CanvasNode": {
             "type": "object",
-            "description": "One layer. Every node carries id, type, name; text/image/group nodes also carry children. All CSS — size included — lives in style. Text nodes auto-size to their content (omit style.width/height unless the size is load-bearing, e.g. a wrap constraint); image nodes always declare style width + height as px numbers, and shape nodes do the same; group nodes size to in-flow children or take explicit panel sizes. Shape nodes are leaves whose content is the `svg` markup string — they carry no children and cannot be dynamic.",
+            "description": "One layer. Every node carries id, type, name; group nodes also carry children (never a shape). All CSS — size included — lives in style. Text nodes auto-size to their content (omit style.width/height unless the size is load-bearing, e.g. a wrap constraint); image nodes always declare style width + height as px numbers, and shape nodes do the same; group nodes size to in-flow children or take explicit panel sizes. Shape nodes are leaves whose content is the `svg` markup string — they carry no children and cannot be dynamic.",
             "required": ["id", "type", "name"],
             "additionalProperties": false,
             "properties": {
@@ -146,7 +146,7 @@
                 "children": {
                     "type": "array",
                     "items": { "$ref": "#/definitions/CanvasNode" },
-                    "description": "Group nodes only ([] on text/image, forbidden on shape)."
+                    "description": "Group nodes only — required on a group. Never write it on a text or image node (stored documents carry [] there because storage fills it in; it is inert) and never on a shape, where validation rejects the key even as []."
                 },
                 "dynamic": {
                     "type": "boolean",
@@ -177,11 +177,7 @@
                     "then": { "required": ["text"] }
                 },
                 {
-                    "if": {
-                        "properties": {
-                            "type": { "enum": ["text", "image", "group"] }
-                        }
-                    },
+                    "if": { "properties": { "type": { "const": "group" } } },
                     "then": { "required": ["children"] }
                 },
                 {
