@@ -9,21 +9,21 @@ A **slideshow** stitches a canvas's design family — the base design and its **
 
 ## The slideshow tools
 
-Four tools on the canvas MCP server cover a slideshow's whole life:
+Four tools on the canvas MCP server cover a slideshow's whole life (`list_images` lists canvases too — `canvasId` keeps it to one canvas's slideshows):
 
 | Tool               | Arguments                                  | Result                                                              |
 | ------------------ | ------------------------------------------ | ------------------------------------------------------------------- |
-| `list_slideshows`  | `canvasId` (base canvas)                   | `{canvas_id, slideshows: [...]}`, newest first, all in one response |
+| `list_images`      | `canvasId` (base canvas)                   | `{images: [...]}`, its slideshows newest first, 10 a page           |
 | `create_slideshow` | `canvasId`, `name`, `loop_count`, `frames` | the new slideshow row                                               |
 | `update_slideshow` | `id`, `name`, `loop_count`, `frames`       | the updated slideshow row                                           |
 | `delete_slideshow` | `id`                                       | `{deleted: true, id}` — destructive                                 |
 
-A slideshow row is `id`, `canvas_id`, `name`, `loop_count`, `image_url`, `edit_url`, `frames` in play order, and `updated_at`. A frame is `{"variant_id": "<variant ULID>", "delay_ms": 2800}`, or `{"delay_ms": 2800}` (`variant_id` omitted or `null`) for the base design.
+A slideshow's fields are `id`, `canvas_id`, `name`, `loop_count`, `image_url`, `edit_url`, `frames` in play order, and `updated_at`; each `list_images` row also carries `type: "slideshow"`. A frame is `{"variant_id": "<variant ULID>", "delay_ms": 2800}`, or `{"delay_ms": 2800}` (`variant_id` omitted or `null`) for the base design.
 
 - **`variant_id` is an id, not a slug.** Template blueprints name frames by variant slug (`"variant": "offer"`); the tools take the variant's ULID — `get_canvas` on the base → `variants[].id`, or the `create_canvas` response. The base canvas's own id is rejected there: omit `variant_id` for the base design.
-- **`create_slideshow` needs a public base canvas** — a private one errors (publish first: `update_canvas {id, status: "public", updated_at}`), and a variant's id errors and names the base. `list_slideshows` and `update_slideshow` work while the canvas is private; the edits serve once it is public again.
+- **`create_slideshow` needs a public base canvas** — a private one errors (publish first: `update_canvas {id, status: "public", updated_at}`), and a variant's id errors and names the base. `list_images` and `update_slideshow` work while the canvas is private; the edits serve once it is public again.
 - **Every frame's design must be a variant of that canvas**, or nothing is written — another canvas's variant is rejected even for the same user. A design may repeat.
-- **`update_slideshow` replaces the whole sequence**, the way `update_canvas` replaces `items`: send the complete `frames` with `name` and `loop_count`. It takes no `updated_at` stamp, so there is no conflict detection — read the row with `list_slideshows`, change it, send it back; a concurrent edit is last-write-wins.
+- **`update_slideshow` replaces the whole sequence**, the way `update_canvas` replaces `items`: send the complete `frames` with `name` and `loop_count`. It takes no `updated_at` stamp, so there is no conflict detection — read the row with `list_images`, change it, send it back; a concurrent edit is last-write-wins.
 - **The GIF URL never changes** across updates. `delete_slideshow` retires it; the canvas and its designs stay.
 
 The web editor is still the place for drag-and-drop reordering and live playback: each row's `edit_url` is `/canvases/{canvasId}/slideshows?slideshow={id}`, open only while the canvas is public.
@@ -81,7 +81,7 @@ Every frame's design must share the base design's exact `width`×`height` (each 
 
 1. **Get a slideshow** — either `list_templates {type: "slideshows"}` (each row lists its designs, `variants`, and the canvas size) → `create_canvas {name, template}`, which provisions the package's slideshow along with its designs; or `create_slideshow` on a public base canvas that already has the designs it needs.
 2. **Restyle the frames** like any variants: `get_canvas {id: variantId}` → `update_canvas {id, items, updated_at}`. Variants restyle, never rewire — same node `id`s, `fieldId`s, and size on every frame.
-3. **Set the sequence** — `list_slideshows {canvasId}` → `update_slideshow {id, name, loop_count, frames}`, naming each frame's design by variant id.
+3. **Set the sequence** — `list_images {canvasId}` → `update_slideshow {id, name, loop_count, frames}`, naming each frame's design by variant id.
 4. **Serve** `image_url`, appending `?{fieldId}=value` params (percent-encoded).
 
 ## Example
@@ -108,7 +108,7 @@ update_slideshow { id: "01M…", name: "Flash sale loop", loop_count: 0,
               { variant_id: "01K…", delay_ms: 4000 },  // offer
               { variant_id: "01L…", delay_ms: 3200 },  // cta
               { variant_id: "01L…", delay_ms: 3200 } ] }
-list_slideshows { canvasId: "01J…" }            // → { canvas_id: "01J…", slideshows: [{ id: "01M…", …, frames: […] }] }
+list_images { canvasId: "01J…" }                // → { images: [{ type: "slideshow", id: "01M…", canvas_id: "01J…", …, frames: […] }] }
 
 // https://cdn.ogdynamic.com/g/01M…                                              → as designed, looping forever
 // https://cdn.ogdynamic.com/g/01M…?first_name=Ada&discount=30%25&code=SPRING30  → personalized
