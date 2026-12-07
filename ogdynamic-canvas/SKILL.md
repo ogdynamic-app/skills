@@ -49,7 +49,7 @@ Reach for variants when one canvas needs same-size, same-field designs — light
 - **Privacy lives on the base**: its `status` flips the whole family; `update_canvas` rejects `status` on a variant. A private family has no public handle — publish through `create_render`. MCP can neither add nor change a slug later (only the web editor can), so set one at creation if the family may go public.
 - **Slug**: `a-z`, `0-9`, `-`, `_`; 1–30 chars; starts and ends alphanumeric; unique per base. It is part of public URLs — pick it deliberately.
 - **One level only**: no variants of variants; `duplicate_canvas` rejects a variant (use `create_canvas_variant` + `source`) and copies a base's document without its variants.
-- **Reads**: `list_canvases` lists base canvases only (rows carry `variants_count`); `get_canvas` on a base adds `variants: [{id, name, variant_slug, updated_at}]` when it has any, on a variant adds `parent_id`, `variant_slug`, `variant_url`.
+- **Reads**: `list_images {type: "canvas"}` lists base canvases only (rows carry `variants_count`); `get_canvas` on a base adds `variants: [{id, name, variant_slug, updated_at}]` when it has any, on a variant adds `parent_id`, `variant_slug`, `variant_url`.
 - **Deletes**: `delete_canvas` on a base with variants errors until re-run with `confirm_variants: true` (removes the whole family, slideshows included). One variant by its id is an ordinary delete; renders and slideshow frames that used it fall back to the base design.
 
 **Gotchas**
@@ -286,14 +286,13 @@ Validation is strict — a passing document always renders, so fix errors instea
 | Tool                    | Purpose                                                                                                              |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `list_templates`        | Starting points: `ident_name`, name, size, category, `variants_count`, `extension_types`, `variants`; `category` / `type` filters |
-| `list_canvases`         | Base canvases only; `status` public/private, `width`/`height` filters; rows carry `variants_count`                   |
+| `list_images`           | Base canvases and slideshows; `type` picks one kind; canvas rows carry `variants_count`                              |
 | `get_canvas`            | Full document + `override_fields` + `image_url` + variant metadata                                                   |
 | `create_canvas`         | Required `name`; from `template` (+ `scope`, `active_variant`) or blank (`width` + `height`); returns `edit_url` and any provisioned `variants` / `extensions` |
 | `create_canvas_variant` | New design under a base: `canvasId` + `variant_slug` (public families); optional `name`, `source`                     |
 | `duplicate_canvas`      | Copy a base canvas by `id` — rejects variants, never copies them                                                     |
 | `update_canvas`         | `name`, `width`, `height`, `status` (`"public"`/`"private"`), `background`, `items`; needs `updated_at`              |
 | `delete_canvas`         | Delete by `id`; `confirm_variants: true` when it has variants (takes the family and its slideshows)                  |
-| `list_slideshows`       | GIF slideshows of one base canvas (`canvasId`), newest first, no paging — see the `ogdynamic-slideshow` skill        |
 | `create_slideshow`      | Frame sequence on a **public** base canvas: `canvasId` + `name` + `loop_count` + `frames`                            |
 | `update_slideshow`      | Replace a slideshow's `name`, `loop_count`, and whole `frames` by `id`; no `updated_at` stamp                        |
 | `delete_slideshow`      | Delete a slideshow by `id`; the canvas and its designs stay                                                          |
@@ -301,7 +300,7 @@ Validation is strict — a passing document always renders, so fix errors instea
 | `list_renders`          | Renders of one canvas (`canvasId` required); rows carry `variant_id`                                                 |
 | `delete_render`         | Delete by hash `id`                                                                                                  |
 
-`list_canvases`, `list_templates`, and `list_renders` are cursor-paginated — 10 rows per page by default, `limit` up to 200; pass `next_cursor` while `has_more` is true. `list_slideshows` is not: it returns all of a canvas's slideshows in one response. All tools operate only on the authenticated user's own canvases.
+`list_images`, `list_templates`, and `list_renders` are cursor-paginated — 10 rows per page by default, `limit` up to 200; pass `next_cursor` while `has_more` is true. `list_images` mixes canvases and slideshows unless `type` picks one kind; `status`, `width`, and `height` filter canvases only, and `canvasId` narrows to one base canvas's slideshows (see the `ogdynamic-slideshow` skill). All tools operate only on the authenticated user's own canvases.
 
 ## Example
 
