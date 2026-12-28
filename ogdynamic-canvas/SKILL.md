@@ -5,14 +5,14 @@ description: Design ogdynamic canvases (OG/social images, banners, email headers
 
 # ogdynamic canvas skill
 
-A canvas is a background `Fill` plus a tree of nodes (`items`), rendered to png/webp/jpeg. Edit it via the ogdynamic MCP tools; the same JSON hydrates losslessly in the web editor. A canvas can carry **variants** — alternate designs served behind the same image URL — and a family of designs can be stitched into **slideshows** (animated GIFs; see the `ogdynamic-slideshow` skill).
+A canvas is a background `Fill` plus a tree of nodes (`items`), rendered to png/webp/jpeg. Edit it via the ogdynamic MCP tools; the same JSON hydrates losslessly in the web editor. A canvas can carry **variants** — alternate designs served behind the same image URL — and a family of designs can be stitched into **slideshows** (animated GIFs; see the `ogdynamic-slideshow` skill). A canvas or variant can also be a **rule set** target — a different image per request behind `/r/{id}` (see the `ogdynamic-ruleset` skill).
 
 Full documentation: [ogdynamic.com/docs](https://ogdynamic.com/docs) — browse it when you need more detail: [#canvases](https://ogdynamic.com/docs#canvases) (tool workflow), [#document-format](https://ogdynamic.com/docs#document-format), [#image-urls](https://ogdynamic.com/docs#image-urls) (URL params & overrides), [#renders](https://ogdynamic.com/docs#renders).
 
 ## Workflow
 
 1. **Create** — `list_templates`, then `create_canvas` with a required `name` (the template's own name is the usual choice): from `template: {ident_name}` (takes the template's size) or blank with `width`+`height` (1–1920 px) — never both. A template creates its **whole package** by default; see Template packages.
-2. **Read first** — `get_canvas` returns the document, `override_fields`, `image_url`, and `updated_at`. Always fetch before writing.
+2. **Read first** — `get_canvas` returns metadata, `override_fields`, `image_url`, `updated_at`, and variant designs; its default `view: "summary"` omits `background` and `items` — pass `view: "full"` to read the document before editing. Always fetch before writing.
 3. **Edit** — `update_canvas` (also `name`, `width`, `height`, `status`: `"public"` | `"private"`, `background`). `items` **replaces the whole tree** — send it complete, never a patch. Every call carries `updated_at` from your latest read; a conflict error means it changed elsewhere — `get_canvas` again, rebuild on the fresh `items`, retry with the fresh stamp.
 4. **Serve** — every canvas has a permanent `image_url`: `{OGDYNAMIC_URL}/c/{id}`. Public canvases render directly: `?{fieldId}=value&format=png|webp|jpeg&config[intent]=og|twitter`. Percent-encode values (raw `<`, `>`, `"`, or spaces are a 400); `format` defaults to `png` and an unknown value falls back to it (`config[format]` wins over `format`); `_variant={slug}` paints one of its designs. **Never `create_render` just to get a URL for a public canvas.**
 5. **Publish private canvases** — a private URL 403s; one `create_render` publishes it with overrides baked in. Renders are idempotent (SHA-256 of canvas + override + design) and **track the live canvas** — create a new one only for a *different* override set or design; check `list_renders` first.
@@ -38,7 +38,7 @@ https://cdn.ogdynamic.com/c/{baseId}?_variant=dark&{fieldId}=value // variant "d
 Reach for variants when one canvas needs same-size, same-field designs — light/dark themes, seasonal skins, A/B tests, the frames of a slideshow. For an unrelated canvas, `duplicate_canvas` (new id, new URL) instead.
 
 - **Create** — `create_canvas_variant`: `canvasId` (**base** id) + `variant_slug` for public families; `name` and `source` (a sibling variant id to copy; default = base) are optional — an omitted `name` becomes `"{base} — {slug}"`.
-- **Edit** — `get_canvas {id: variantId}`, then `update_canvas {id: variantId, items, updated_at}` — a variant is edited like any canvas.
+- **Edit** — `get_canvas {id: variantId, view: "full"}`, then `update_canvas {id: variantId, items, updated_at}` — a variant is edited like any canvas.
 - **Serve (public)** — the variant's `variant_url`: `/c/{baseId}?_variant={slug}&_updatedAt={stamp}`. The stamp is the variant's own; the render service gives `_updatedAt` no meaning, so the URL works with or without it.
 - **Pin / publish (private)** — `create_render` with `canvasId` = **base** id + `variantId` → `/c/{baseId}?_key={hash}`.
 
@@ -49,7 +49,7 @@ Reach for variants when one canvas needs same-size, same-field designs — light
 - **Privacy lives on the base**: its `status` flips the whole family; `update_canvas` rejects `status` on a variant. A private family has no public handle — publish through `create_render`. MCP can neither add nor change a slug later (only the web editor can), so set one at creation if the family may go public.
 - **Slug**: `a-z`, `0-9`, `-`, `_`; 1–30 chars; starts and ends alphanumeric; unique per base. It is part of public URLs — pick it deliberately.
 - **One level only**: no variants of variants; `duplicate_canvas` rejects a variant (use `create_canvas_variant` + `source`) and copies a base's document without its variants.
-- **Reads**: `list_images {type: "canvas"}` lists base canvases only (rows carry `variants_count`); `get_canvas` on a base adds `variants: [{id, name, variant_slug, updated_at}]` when it has any, on a variant adds `parent_id`, `variant_slug`, `variant_url`.
+- **Reads**: `list_images {type: "canvas"}` lists base canvases only — rows carry `{id, type: "canvas", name, status, width, height, image_url, updated_at}` plus `variants: [{id, name, variant_slug, updated_at}]` when the base has variants (no `variants_count`). `get_canvas` on a base adds `variants` in that same shape when it has any; on a variant it adds `parent_id`, `variant_slug`, and (when set) `variant_url`.
 - **Deletes**: `delete_canvas` on a base with variants errors until re-run with `confirm_variants: true` (removes the whole family, slideshows included). One variant by its id is an ordinary delete; renders and slideshow frames that used it fall back to the base design.
 
 **Gotchas**
@@ -286,8 +286,8 @@ Validation is strict — a passing document always renders, so fix errors instea
 | Tool                    | Purpose                                                                                                              |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `list_templates`        | Starting points: `ident_name`, name, size, category, `variants_count`, `extension_types`, `variants`; `category` / `type` filters |
-| `list_images`           | Base canvases and slideshows; `type` picks one kind; canvas rows carry `variants_count`                              |
-| `get_canvas`            | Full document + `override_fields` + `image_url` + variant metadata                                                   |
+| `list_images`           | Base canvases, slideshows, and rule sets; `type` picks one kind; canvas rows include `variants`; filters below                     |
+| `get_canvas`            | Metadata + `override_fields` + `image_url` + variant metadata; `view: "full"` adds `background` and `items`                          |
 | `create_canvas`         | Required `name`; from `template` (+ `scope`, `active_variant`) or blank (`width` + `height`); returns `edit_url` and any provisioned `variants` / `extensions` |
 | `create_canvas_variant` | New design under a base: `canvasId` + `variant_slug` (public families); optional `name`, `source`                     |
 | `duplicate_canvas`      | Copy a base canvas by `id` — rejects variants, never copies them                                                     |
@@ -296,11 +296,14 @@ Validation is strict — a passing document always renders, so fix errors instea
 | `create_slideshow`      | Frame sequence on a **public** base canvas: `canvasId` + `name` + `loop_count` + `frames`                            |
 | `update_slideshow`      | Replace a slideshow's `name`, `loop_count`, and whole `frames` by `id`; no `updated_at` stamp                        |
 | `delete_slideshow`      | Delete a slideshow by `id`; the canvas and its designs stay                                                          |
+| `get_rule_set`          | Read a rule set's configuration and `updated_at`; `list_images {type: "rule_set"}` finds its id                      |
+| `create_rule_set`       | Create a rule set from its whole configuration (`name`, optional `timezone`, `rules`, `default_target`)              |
+| `update_rule_set`       | Replace a rule set's whole configuration; needs `updated_at`; targets canvases/variants or slideshows                |
 | `create_render`         | Publish a private canvas / pin an override set: `canvasId` + `override`, optional `variantId`                        |
 | `list_renders`          | Renders of one canvas (`canvasId` required); rows carry `variant_id`                                                 |
 | `delete_render`         | Delete by hash `id`                                                                                                  |
 
-`list_images`, `list_templates`, and `list_renders` are cursor-paginated — 10 rows per page by default, `limit` up to 200; pass `next_cursor` while `has_more` is true. `list_images` mixes canvases and slideshows unless `type` picks one kind; `status`, `width`, and `height` filter canvases only, and `canvasId` narrows to one base canvas's slideshows (see the `ogdynamic-slideshow` skill). All tools operate only on the authenticated user's own canvases.
+`list_images` is cursor-paginated — 10 rows per page by default, `limit` up to 200; pass `cursor` from `next_cursor` while `has_more` is true. `list_templates` and `list_renders` paginate the same way, 10 by default, `limit` up to 50. `list_images` mixes canvases, slideshows, and rule sets unless `type` picks one kind; `status`, `width`, and `height` filter canvases only, and `canvasId` narrows to one base canvas's slideshows (see the `ogdynamic-slideshow` skill). Rule-set tools are covered in the `ogdynamic-ruleset` skill. All tools operate only on the authenticated user's own images.
 
 ## Example
 
@@ -341,7 +344,7 @@ create_canvas_variant { canvasId: "01J…", name: "Launch card — dark", varian
 // → { id: "01K…", name: "Launch card — dark", parent_id: "01J…", variant_slug: "dark",
 //     variant_url: "https://cdn.ogdynamic.com/c/01J…?_variant=dark&_updatedAt=…" }
 
-get_canvas { id: "01K…" }                       // starts as a copy of the base — restyle it
+get_canvas { id: "01K…", view: "full" }         // starts as a copy of the base — restyle it
 update_canvas { id: "01K…", updated_at: "…",    // same node ids, fieldIds, and 1200×630
     background: { /* dark gradient Fill */ },
     items: [ /* the same tree with a dark palette */ ] }
